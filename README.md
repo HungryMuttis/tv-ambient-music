@@ -44,12 +44,13 @@ npm run dev
 ## Troubleshooting the phone ↔ TV connection
 
 The phone and TV connect peer-to-peer over WebRTC; PeerJS is used only for signaling, so both
-devices need internet access to reach the broker. The app is **direct-by-default and ships no
-relay** — on the same Wi‑Fi the two devices talk straight to each other. If the phone sits on
-**Connecting…**, open the **Diagnostics** panel at the bottom of the phone page (the TV has the
-same panel under **ArrowDown → Connection**). It shows the live signaling / data-channel / ICE
-state, the ICE candidate addresses gathered (real IPs vs. hidden mDNS names), which candidate
-pair won, and a timestamped log.
+devices need internet access to reach the broker. The app is **direct-by-default** — on the same
+Wi‑Fi the two devices talk straight to each other — and a built-in relay is kept **only as a
+fallback** for networks that block peer-to-peer traffic. If the phone sits on **Connecting…**, open
+the **Diagnostics** panel at the bottom of the phone page (the TV has the same panel under
+**ArrowDown → Connection**). It shows the live signaling / data-channel / ICE state, the ICE
+candidate addresses gathered (real IPs vs. hidden mDNS names), which candidate pair won, and a
+timestamped log.
 
 ### Why a direct connection can still fail
 
@@ -73,13 +74,25 @@ What the panel tells you:
 | --- | --- | --- |
 | **Signaling** never reaches `open` | The phone can’t reach the PeerJS broker `0.peerjs.com` (offline, DNS filter, captive portal) | Confirm the phone has internet; try another network/DNS |
 | **Direct assist: off — mDNS names only**, candidates show `(hidden)` | The browser is hiding the real LAN IP and the network won’t resolve the mDNS name | Tap **Enable direct connection** and allow microphone access, then **Reconnect** |
-| **Direct assist: on**, candidates show real IPs, **Data** still stuck | The network blocks peer‑to‑peer traffic entirely (AP/client isolation) | Add a relay (below), or use a network without client isolation |
+| **Direct assist: on**, candidates show real IPs, **Data** still stuck | The network blocks peer‑to‑peer traffic entirely (AP/client isolation) | The built-in relay should take over automatically; if it still fails, check the relay below or use a network without client isolation |
 | Candidates include `relay` but it still fails | The relay rejected the credentials | Re‑check the Metered app name / API key, or the TURN URL / username / password |
 
-### Optional relay (only if direct is impossible)
+### Relay fallback
 
-A relay is **not** required and is **not** shipped in the build. If your network truly blocks
-peer‑to‑peer traffic, add one from the phone’s **Advanced connection help** section:
+Direct connections are preferred, but a relay **is shipped in the build** (`TURN_SERVERS` in
+`src/config/defaults.ts`) so a locked-down network still works with no setup — in particular the
+**TV never needs credentials entered with the remote**. It is a free Metered TURN over TCP/TLS
+(UDP TURN is blocked on some networks):
+
+| Setting | Value |
+| --- | --- |
+| TURN URL | `turn:eu-central.relay.metered.ca:80?transport=tcp` |
+| TURN URL (TLS) | `turns:eu-central.relay.metered.ca:443?transport=tcp` |
+| Username | `fb028a5b077a6a20214b57f9` |
+| Credential | `H2+/F1DJKsYvcqbe` |
+
+These are baked into every build, so you normally never type them. If the relay is down or the
+credential is rotated, add your own from the phone’s **Advanced connection help** section:
 
 - **Metered free relay** — sign up free at [metered.ca](https://www.metered.ca)
   (**no credit card required**; ~20 GB/month on Open Relay). Open **TURN Server → Credentials**,
@@ -89,11 +102,12 @@ peer‑to‑peer traffic, add one from the phone’s **Advanced connection help*
   LAN URL will need the values entered again on the GitHub Pages URL (or set `METERED_CONFIG` in
   `src/config/defaults.ts` to apply it everywhere with no per‑device setup).
 - **Custom TURN relay** — paste any TURN server(s) (`turn:host:3478`, comma‑separated for several
-  transports, optional username/password).
+  transports, optional username/password). The built-in relay above can be pasted here verbatim if
+  you need to enter it by hand.
 
 Both options are saved in the phone’s `localStorage` and applied to every reconnect. Only one side
-needs the relay for the connection to work, so configuring the phone is enough. To bake one into
-every build instead, populate `TURN_SERVERS` in `src/config/defaults.ts`.
+needs a relay for the connection to work. To disable the built-in relay entirely, empty
+`TURN_SERVERS` in `src/config/defaults.ts`.
 
 ## Validation and production build
 
@@ -118,8 +132,8 @@ The production build is written to `dist/` and uses relative asset paths for sta
 - `base: './'` and hash routing (`#/`, `#/remote`) so the app works under any Pages sub-path.
 - `peerjs` for WebRTC data channels, `qrcode` for canvas QR rendering, `idb-keyval` for storing
   phone-uploaded audio blobs without loading them all into memory.
-- ICE ships STUN only and prefers a direct LAN connection (`src/config/defaults.ts`); `src/core/ice.ts`
-  holds a throwaway microphone stream while ICE gathers so Chrome exposes real host IPs, and merges
-  in an optional runtime relay — a free Metered account (app name + API key, fetched from their REST
-  API) or a pasted TURN relay — saved from the phone’s Diagnostics panel.
-  `src/core/diagnostics.ts` provides the console + on-screen connection telemetry.
+- ICE prefers a direct LAN connection and ships a Metered TURN relay as a fallback
+  (`src/config/defaults.ts`); `src/core/ice.ts` holds a throwaway microphone stream while ICE gathers
+  so Chrome exposes real host IPs, and merges in an optional runtime relay — a free Metered account
+  (app name + API key, fetched from their REST API) or a pasted TURN relay — saved from the phone’s
+  Diagnostics panel. `src/core/diagnostics.ts` provides the console + on-screen connection telemetry.

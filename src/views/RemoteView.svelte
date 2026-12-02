@@ -324,6 +324,17 @@
     reconnect();
   }
 
+  /** Pre-fill the custom TURN fields with the relay that ships in the build. */
+  function fillBuiltinRelay(): void {
+    turnUrl = [
+      'turn:eu-central.relay.metered.ca:80?transport=tcp',
+      'turns:eu-central.relay.metered.ca:443?transport=tcp',
+    ].join(',');
+    turnUser = 'fb028a5b077a6a20214b57f9';
+    turnPass = 'H2+/F1DJKsYvcqbe';
+    pushToast('info', 'Built-in relay filled in — tap “Save relay & reconnect”');
+  }
+
   function saveMeteredAndReconnect(): void {
     const app = meteredApp.trim();
     const apiKey = meteredKey.trim();
@@ -1042,6 +1053,13 @@
         <details class="diag-adv-block">
           <summary>Or paste a custom TURN relay</summary>
           <div class="stack">
+            <p class="muted">
+              A relay is already built in (Metered, TCP/TLS) and used automatically only when a
+              direct connection fails. If you ever need to enter it by hand, fill it in below.
+            </p>
+            <button type="button" class="link" onclick={fillBuiltinRelay}>
+              Fill in the built-in relay
+            </button>
             <label class="field">
               TURN relay URL(s)
               <input

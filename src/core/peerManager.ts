@@ -38,7 +38,7 @@ const ASSIST_TIMEOUT_MS = 8000;
 // Small shared helpers
 // ---------------------------------------------------------------------------
 
-const VALID_SOURCES: TrackSource[] = ['builtin', 'indexeddb', 'youtube_video', 'youtube_playlist'];
+const VALID_SOURCES: TrackSource[] = ['indexeddb', 'youtube_video', 'youtube_playlist'];
 
 function isTrackSource(value: unknown): value is TrackSource {
   return typeof value === 'string' && (VALID_SOURCES as string[]).includes(value);

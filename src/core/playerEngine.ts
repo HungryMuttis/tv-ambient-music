@@ -1,13 +1,11 @@
-// Unified playback engine: one reused <audio> element for builtin/IndexedDB
-// tracks plus a lazily-created YouTube IFrame player, wrapped behind a single
+// Unified playback engine: one reused <audio> element for IndexedDB tracks
+// plus a lazily-created YouTube IFrame player, wrapped behind a single
 // Svelte store-backed API.
 
 import { get, writable } from 'svelte/store';
 import type { Readable } from 'svelte/store';
-import { BUILTIN_TRACKS } from '../config/defaults';
 import {
   flushQueueTime,
-  generateId,
   getAudio,
   hasAudio,
   loadQueueState,
@@ -75,18 +73,6 @@ const YT_API_URL = 'https://www.youtube.com/iframe_api';
 
 function getYT(): YTNamespace | undefined {
   return typeof window === 'undefined' ? undefined : (window as YTWindow).YT;
-}
-
-function builtinQueueItems(): QueueItem[] {
-  const now = Date.now();
-  return BUILTIN_TRACKS.map((track) => ({
-    id: generateId('bi_'),
-    title: track.title,
-    source: 'builtin' as const,
-    urlOrId: track.file,
-    addedBy: 'builtin',
-    addedAt: now,
-  }));
 }
 
 function clampIndex(index: number, length: number): number {
@@ -196,16 +182,22 @@ export class PlayerEngine {
     this.initialized = true;
 
     const persisted = loadQueueState();
-    if (persisted && Array.isArray(persisted.queue) && persisted.queue.length > 0) {
-      this.queue = persisted.queue;
+    // The built-in playlist was removed; drop any lingering built-in entries
+    // saved by an older version so the queue starts (and stays) empty.
+    const restored =
+      persisted && Array.isArray(persisted.queue)
+        ? persisted.queue.filter((item) => item.source !== 'builtin')
+        : [];
+    if (persisted && restored.length > 0) {
+      this.queue = restored;
       this.currentIndex = clampIndex(persisted.currentIndex, this.queue.length);
       this.currentTimeSec = Number.isFinite(persisted.currentTimeSec) ? persisted.currentTimeSec : 0;
       this.loopMode = persisted.loopMode ?? 'none';
       this.shuffle = Boolean(persisted.shuffle);
       await this.dropMissingIndexedDbItems();
     } else {
-      this.queue = builtinQueueItems();
-      this.currentIndex = 0;
+      this.queue = [];
+      this.currentIndex = -1;
     }
 
     this.attachAudioListeners();
@@ -232,8 +224,10 @@ export class PlayerEngine {
     }
 
     if (this.queue.length === 0) {
-      this.queue = builtinQueueItems();
-      this.currentIndex = 0;
+      // Nothing queued — stay silent until a remote adds something.
+      this.currentIndex = -1;
+      this.emit();
+      return;
     }
     if (this.currentIndex < 0 || this.currentIndex >= this.queue.length) {
       this.currentIndex = 0;
@@ -246,12 +240,7 @@ export class PlayerEngine {
 
   play(): void {
     if (this.destroyed) return;
-    if (this.queue.length === 0) {
-      this.queue = builtinQueueItems();
-      this.currentIndex = 0;
-      this.loadCurrent(this.audioUnlocked);
-      return;
-    }
+    if (this.queue.length === 0) return; // nothing queued
     if (this.isYoutubeActive) {
       this.ytPlayer?.playVideo();
     } else {
@@ -350,10 +339,12 @@ export class PlayerEngine {
     this.queue.splice(index, 1);
 
     if (this.queue.length === 0) {
-      this.queue = builtinQueueItems();
-      this.currentIndex = 0;
+      this.currentIndex = -1;
+      this.currentTimeSec = 0;
+      this.durationSec = 0;
+      this.stopPlayback();
       this.persistQueue();
-      this.loadCurrent(this.audioUnlocked);
+      this.emit();
       return;
     }
 
@@ -395,14 +386,14 @@ export class PlayerEngine {
     this.emit();
   }
 
-  /** Reset the queue back to the built-in fallback playlist. */
+  /** Empty the queue and stop playback. */
   clearQueue(): void {
-    this.queue = builtinQueueItems();
-    this.currentIndex = 0;
+    this.queue = [];
+    this.currentIndex = -1;
     this.currentTimeSec = 0;
     this.durationSec = 0;
+    this.stopPlayback();
     this.persistQueue();
-    this.loadCurrent(this.audioUnlocked);
     this.emit();
   }
 
@@ -619,23 +610,17 @@ export class PlayerEngine {
   }
 
   /**
-   * loopMode 'none' at the end of the queue: fall back to the built-in playlist
-   * so playback never stalls on silence. Built-ins are appended once and then
-   * looped in place (no unbounded queue growth).
+   * loopMode 'none' at the end of the queue: stop on silence. There is no
+   * built-in fallback playlist, so a finished queue simply goes idle until a
+   * remote adds another track.
    */
   private handleQueueExhausted(): void {
-    let firstBuiltin = this.queue.findIndex((item) => item.source === 'builtin');
-    if (firstBuiltin === -1) {
-      this.queue = this.queue.concat(builtinQueueItems());
-      firstBuiltin = this.queue.findIndex((item) => item.source === 'builtin');
-    }
-    if (firstBuiltin === -1) {
-      this.currentIndex = -1;
-      this.persistQueue();
-      this.emit();
-      return;
-    }
-    this.playIndex(firstBuiltin);
+    this.currentIndex = -1;
+    this.currentTimeSec = 0;
+    this.durationSec = 0;
+    this.stopPlayback();
+    this.persistQueue();
+    this.emit();
   }
 
   private skipMissingItem(item: QueueItem): void {
@@ -646,8 +631,11 @@ export class PlayerEngine {
       if (this.currentIndex >= this.queue.length) this.currentIndex = 0;
     }
     if (this.queue.length === 0) {
-      this.queue = builtinQueueItems();
-      this.currentIndex = 0;
+      this.currentIndex = -1;
+      this.stopPlayback();
+      this.persistQueue();
+      this.emit();
+      return;
     }
     this.persistQueue();
     this.loadCurrent(this.audioUnlocked);
@@ -798,6 +786,13 @@ export class PlayerEngine {
   // Audio element helpers
   // -------------------------------------------------------------------------
 
+  /** Stop whatever is currently playing (audio or YouTube) and clear the flag. */
+  private stopPlayback(): void {
+    this.teardownYoutube();
+    this.stopAudio();
+    this.isPlaying = false;
+  }
+
   private stopAudio(): void {
     try {
       this.audio.pause();
@@ -922,8 +917,8 @@ export class PlayerEngine {
     }
 
     if (kept.length === 0) {
-      this.queue = builtinQueueItems();
-      this.currentIndex = 0;
+      this.queue = [];
+      this.currentIndex = -1;
       return;
     }
     this.queue = kept;

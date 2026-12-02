@@ -34,13 +34,12 @@ export const YT_WIDGET_SIZE = 220;
 
 // --- PeerJS / ICE ---
 // STUN lets each peer discover its public address. The TV and phone are almost
-// always on the same Wi-Fi, so we deliberately rely on *direct* host/srflx
-// candidates and ship no relay: `src/core/ice.ts` unlocks the real LAN IPs in
-// those host candidates via a one-time media permission (Chrome otherwise hides
-// them behind unresolvable mDNS names). If a network truly blocks peer-to-peer
-// traffic, a TURN relay can still be added at runtime from the phone's
-// Diagnostics panel (Metered app + API key, or a pasted TURN relay) without a
-// rebuild — but that is opt-in, not a dependency.
+// always on the same Wi-Fi, so the app prefers a *direct* host/srflx connection:
+// `src/core/ice.ts` unlocks the real LAN IPs in those host candidates via a
+// one-time media permission (Chrome otherwise hides them behind unresolvable
+// mDNS names). A TURN relay is kept purely as a fallback for networks that block
+// peer-to-peer traffic — ICE still picks a direct pair whenever one exists, so
+// the relay only kicks in when nothing else works.
 export const STUN_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
@@ -48,11 +47,23 @@ export const STUN_SERVERS: RTCIceServer[] = [
 ];
 
 /**
- * Optional built-in relay. Empty by default: the app prefers a direct LAN
- * connection and needs no relay. Populate this (or use the phone's Diagnostics
- * panel) only if your network blocks direct WebRTC — see README troubleshooting.
+ * Built-in fallback relay (free Metered TURN). TCP/TLS only, because this
+ * network blocks TURN over UDP. It is baked in on purpose so the TV never needs
+ * relay credentials entered with the remote. Rotate the credential in the
+ * Metered dashboard if it ever gets abused; empty this list to disable the
+ * fallback entirely (the phone's Diagnostics panel can also add a relay at
+ * runtime without a rebuild).
  */
-export const TURN_SERVERS: RTCIceServer[] = [];
+export const TURN_SERVERS: RTCIceServer[] = [
+  {
+    urls: [
+      'turn:eu-central.relay.metered.ca:80?transport=tcp',
+      'turns:eu-central.relay.metered.ca:443?transport=tcp',
+    ],
+    username: 'fb028a5b077a6a20214b57f9',
+    credential: 'H2+/F1DJKsYvcqbe',
+  },
+];
 
 /**
  * Optional free Metered relay fetched at runtime (no credit card). Sign up at
@@ -60,7 +71,8 @@ export const TURN_SERVERS: RTCIceServer[] = [];
  * and the credential-scoped API key from Dashboard → TURN Server → Credentials.
  * The key is designed to be safe in front-end code. When set here it applies to
  * every device and origin; the phone's Diagnostics panel can also set it per
- * device without a rebuild. Not needed when TURN_SERVERS above is populated.
+ * device without a rebuild. A relay is already baked into TURN_SERVERS above, so
+ * set this only if you want to use a different Metered account.
  */
 export const METERED_CONFIG: { app: string; apiKey: string } | null = null;
 
@@ -69,17 +81,3 @@ export const ICE_SERVERS: RTCIceServer[] = [...STUN_SERVERS, ...TURN_SERVERS];
 
 /** Reconnect backoff schedule (ms) for the PeerJS signaling socket. */
 export const PEER_RECONNECT_BACKOFF_MS = [2000, 5000, 15000, 30000, 60000];
-
-// --- Built-in fallback playlist ---
-export interface BuiltinTrack {
-  /** Path relative to the deployed page (no leading slash, so it works under any base). */
-  file: string;
-  title: string;
-}
-
-export const BUILTIN_TRACKS: BuiltinTrack[] = [
-  { file: 'audio/ambient-rain.mp3', title: 'Rainfall Drift' },
-  { file: 'audio/ambient-waves.mp3', title: 'Slow Waves' },
-  { file: 'audio/ambient-forest.mp3', title: 'Forest at Dusk' },
-  { file: 'audio/ambient-drone.mp3', title: 'Deep Drone' },
-];

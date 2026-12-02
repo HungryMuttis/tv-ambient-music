@@ -13,7 +13,7 @@ export interface QueueItem {
   urlOrId: string;
   /** Optional duration in seconds. */
   durationSec?: number;
-  /** Remote nickname or 'builtin'. */
+  /** Remote nickname that added the item. */
   addedBy?: string;
   addedAt: number;
 }
