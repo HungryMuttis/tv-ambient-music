@@ -33,36 +33,26 @@ export const TOAST_DURATION_MS = 4000;
 export const YT_WIDGET_SIZE = 220;
 
 // --- PeerJS / ICE ---
-// STUN lets each peer discover its public address. Modern browsers hide raw
-// local IPs behind random mDNS names in ICE host candidates; when two devices
-// share a LAN but mDNS (or NAT hairpinning) is blocked, only a TURN relay gets
-// through. TURN_SERVERS below ships a free Metered relay so the connection
-// works out of the box; you can also override it at runtime from the phone's
-// Diagnostics panel (Metered app + API key, or a pasted TURN relay).
+// STUN lets each peer discover its public address. The TV and phone are almost
+// always on the same Wi-Fi, so we deliberately rely on *direct* host/srflx
+// candidates and ship no relay: `src/core/ice.ts` unlocks the real LAN IPs in
+// those host candidates via a one-time media permission (Chrome otherwise hides
+// them behind unresolvable mDNS names). If a network truly blocks peer-to-peer
+// traffic, a TURN relay can still be added at runtime from the phone's
+// Diagnostics panel (Metered app + API key, or a pasted TURN relay) without a
+// rebuild — but that is opt-in, not a dependency.
 export const STUN_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
   { urls: 'stun:stun.cloudflare.com:3478' },
-  { urls: 'stun:stun.relay.metered.ca:80' },
 ];
 
 /**
- * Free Metered relay (app "tv-ambient-music", 500 MB/month, no credit card).
- * Only the TCP/TLS transports are listed: this network blocks TURN over UDP
- * (Chrome gets a 701 error and waits), while TCP/TLS connect immediately. They
- * also work on ordinary networks, just with slightly higher latency than UDP.
- * Rotate the credential in the Metered dashboard if it ever gets abused.
+ * Optional built-in relay. Empty by default: the app prefers a direct LAN
+ * connection and needs no relay. Populate this (or use the phone's Diagnostics
+ * panel) only if your network blocks direct WebRTC — see README troubleshooting.
  */
-export const TURN_SERVERS: RTCIceServer[] = [
-  {
-    urls: [
-      'turn:eu-central.relay.metered.ca:80?transport=tcp',
-      'turns:eu-central.relay.metered.ca:443?transport=tcp',
-    ],
-    username: 'fb028a5b077a6a20214b57f9',
-    credential: 'H2+/F1DJKsYvcqbe',
-  },
-];
+export const TURN_SERVERS: RTCIceServer[] = [];
 
 /**
  * Optional free Metered relay fetched at runtime (no credit card). Sign up at

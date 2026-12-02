@@ -12,7 +12,12 @@ import {
 } from '../config/defaults';
 import { generateId, getPassphraseHash, isQuotaError, pruneAudio, putAudio, setPassphraseHash } from './storage';
 import { diagLog, updateConnectionInfo } from './diagnostics';
-import { resolveIceServers } from './ice';
+import {
+  acquireLocalNetworkAssist,
+  localNetworkAssistActive,
+  releaseLocalNetworkAssist,
+  resolveIceServers,
+} from './ice';
 import type { PlayerEngine } from './playerEngine';
 import type {
   HostMessage,
@@ -26,6 +31,8 @@ import type {
 const UPLOAD_ACK_TIMEOUT_MS = 30000;
 const MAX_TRANSFER_CHUNKS = 65536;
 const AUTH_FAIL_RATE_LIMIT_MS = 1000;
+/** Give the mic-permission prompt this long before connecting with mDNS only. */
+const ASSIST_TIMEOUT_MS = 8000;
 
 // ---------------------------------------------------------------------------
 // Small shared helpers
@@ -73,13 +80,34 @@ function backoffDelay(attempt: number): number {
 // Connection diagnostics
 // ---------------------------------------------------------------------------
 
+type CandidateStats = RTCStats & {
+  candidateType?: string;
+  protocol?: string;
+  address?: string;
+  candidate?: string;
+  port?: number;
+  state?: string;
+  nominated?: boolean;
+  localCandidateId?: string;
+  remoteCandidateId?: string;
+};
+
+/** Candidate address, falling back to the raw candidate line on old browsers. */
+function candidateAddress(r: CandidateStats): string {
+  const direct = (r.address ?? '').trim();
+  if (direct) return direct;
+  const raw = r.candidate ?? '';
+  const match = raw.match(/^candidate:\S+ \d+ \S+ \d+ (\S+) \d+ typ/);
+  return match ? match[1] : '';
+}
+
 /** Summarise the ICE candidate types gathered so far for a connection. */
 async function summarizeCandidates(pc: RTCPeerConnection): Promise<string> {
   try {
     const stats = await pc.getStats();
     const counts = new Map<string, number>();
     stats.forEach((report) => {
-      const r = report as RTCStats & { candidateType?: string };
+      const r = report as CandidateStats;
       if (r.type === 'local-candidate' || r.type === 'remote-candidate') {
         const side = r.type === 'local-candidate' ? 'local' : 'remote';
         const key = `${side}/${r.candidateType ?? '?'}`;
@@ -88,6 +116,53 @@ async function summarizeCandidates(pc: RTCPeerConnection): Promise<string> {
     });
     if (counts.size === 0) return 'none yet';
     return [...counts.entries()].map(([k, v]) => `${k}=${v}`).join(' ');
+  } catch {
+    return 'unavailable';
+  }
+}
+
+/**
+ * Full local-candidate listing for the log. Flags mDNS names and whether at
+ * least one *real* (routable) host address was exposed — the single most useful
+ * signal when a direct LAN connection refuses to establish.
+ */
+async function describeLocalCandidates(pc: RTCPeerConnection): Promise<string> {
+  try {
+    const stats = await pc.getStats();
+    const parts: string[] = [];
+    let realHosts = 0;
+    stats.forEach((report) => {
+      const r = report as CandidateStats;
+      if (r.type !== 'local-candidate') return;
+      const address = candidateAddress(r);
+      // An empty address or a ".local" name means the real IP is hidden.
+      const hidden = address === '' || address.endsWith('.local');
+      if (r.candidateType === 'host' && !hidden) realHosts += 1;
+      parts.push(`${r.candidateType ?? '?'}/${r.protocol ?? '?'} ${hidden ? '(hidden)' : address}`);
+    });
+    if (parts.length === 0) return 'none';
+    return `${parts.join(' | ')} — real host candidates: ${realHosts > 0 ? 'YES' : 'no'}`;
+  } catch {
+    return 'unavailable';
+  }
+}
+
+/** Which candidate types the successful ICE pair actually used. */
+async function selectedCandidatePair(pc: RTCPeerConnection): Promise<string> {
+  try {
+    const stats = await pc.getStats();
+    const byId = new Map<string, CandidateStats>();
+    let nominatedId = '';
+    stats.forEach((report) => {
+      const r = report as CandidateStats;
+      byId.set(r.id, r);
+      if (r.type === 'candidate-pair' && r.state === 'succeeded' && r.nominated) nominatedId = r.id;
+    });
+    if (!nominatedId) return 'not selected yet';
+    const pair = byId.get(nominatedId);
+    const local = pair ? byId.get(pair.localCandidateId ?? '') : undefined;
+    const remote = pair ? byId.get(pair.remoteCandidateId ?? '') : undefined;
+    return `${local?.candidateType ?? '?'}/${local?.protocol ?? '?'} -> ${remote?.candidateType ?? '?'}/${remote?.protocol ?? '?'}`;
   } catch {
     return 'unavailable';
   }
@@ -126,9 +201,14 @@ function monitorConnection(role: 'host' | 'client', conn: DataConnection): void 
   // Once connected, record which candidate types were actually selected.
   conn.on('open', () => {
     refresh();
-    void summarizeCandidates(conn.peerConnection).then((summary) => {
-      diagLog(role, `ice connected — candidates: ${summary}`);
-    });
+    const pc = conn.peerConnection;
+    if (!pc) return;
+    void Promise.all([summarizeCandidates(pc), selectedCandidatePair(pc), describeLocalCandidates(pc)]).then(
+      ([summary, pair, local]) => {
+        diagLog(role, `ice connected — selected pair: ${pair} | candidates: ${summary}`);
+        diagLog(role, `ice local candidates: ${local}`);
+      },
+    );
   });
 
   let ticks = 0;
@@ -141,8 +221,9 @@ function monitorConnection(role: 'host' | 'client', conn: DataConnection): void 
     refresh();
     if (ticks % 4 === 0) {
       const pc = conn.peerConnection;
-      void summarizeCandidates(pc).then((summary) => {
+      void Promise.all([summarizeCandidates(pc), describeLocalCandidates(pc)]).then(([summary, local]) => {
         diagLog(role, `ice ${pc.iceConnectionState} gather=${pc.iceGatheringState} cands: ${summary}`);
+        diagLog(role, `ice local: ${local}`);
       });
     }
   }, 1500);
@@ -230,6 +311,7 @@ export class TvPeerHost {
     if (this.destroyed || this.peer) return;
     const turnCount = iceServers.filter((s) => String(s.urls).includes('turn')).length;
     diagLog('host', `ice servers: ${iceServers.length} (turn relays: ${turnCount})`);
+    diagLog('host', `local-network assist: ${localNetworkAssistActive() ? 'active' : 'inactive'}`);
 
     this.peer = new Peer(this.roomId, { config: { iceServers } });
     this.peer.on('open', (id) => {
@@ -291,7 +373,20 @@ export class TvPeerHost {
       /* ignore */
     }
     this.peer = null;
+    releaseLocalNetworkAssist();
     this.updateRemotesCount();
+  }
+
+  /**
+   * Ask for a throwaway mic permission so this TV exposes its real LAN IP in ICE
+   * host candidates (Chrome hides it behind an mDNS name otherwise). Returns true
+   * when active. A TV usually has no mic so this fails harmlessly; the phone
+   * exposing its real address is normally enough to bootstrap a direct link.
+   */
+  async enableLocalAssist(): Promise<boolean> {
+    const ok = await acquireLocalNetworkAssist();
+    diagLog('host', `local-network assist ${ok ? 'granted (real host candidates)' : 'denied/unavailable'}`);
+    return ok;
   }
 
   /** Clear the stored passphrase and drop every remote so the next one can set up. */
@@ -354,6 +449,8 @@ export class TvPeerHost {
     conn.on('open', () => {
       diagLog('host', `data channel open with ${conn.peer}`);
       updateConnectionInfo({ data: 'open' });
+      // ICE is done; drop the throwaway mic permission if the host held one.
+      releaseLocalNetworkAssist();
       sendChallenge();
     });
 
@@ -757,6 +854,11 @@ export class RemotePeerClient {
     const turnCount = iceServers.filter((s) => String(s.urls).includes('turn')).length;
     diagLog('client', `ice servers: ${iceServers.length} (turn relays: ${turnCount})`);
 
+    // Best effort: expose real LAN IPs so the phone and TV can meet directly.
+    // On Safari this only works from a user gesture, so failure is non-fatal.
+    await this.acquireAssist();
+    if (!this.active) return;
+
     try {
       this.peer = new Peer({ config: { iceServers } });
     } catch (err) {
@@ -809,6 +911,7 @@ export class RemotePeerClient {
       /* ignore */
     }
     this.peer = null;
+    releaseLocalNetworkAssist();
     updateConnectionInfo({ signaling: 'closed', data: 'idle' });
     this.setStatus('disconnected');
   }
@@ -883,6 +986,22 @@ export class RemotePeerClient {
     resolve(message.status === 'received' ? message.item ?? null : null);
   }
 
+  /**
+   * Acquire the local-network assist (throwaway mic permission) with a timeout
+   * so a slow/ignored permission prompt never blocks the connection attempt.
+   */
+  private async acquireAssist(): Promise<void> {
+    if (localNetworkAssistActive()) return;
+    const granted = await Promise.race([
+      acquireLocalNetworkAssist(),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(localNetworkAssistActive()), ASSIST_TIMEOUT_MS)),
+    ]);
+    diagLog(
+      'client',
+      `local-network assist ${granted ? 'active (real host candidates)' : 'inactive (mDNS candidates only)'}`,
+    );
+  }
+
   private openDataConnection(): void {
     if (!this.active || !this.peer) return;
 
@@ -897,6 +1016,8 @@ export class RemotePeerClient {
       updateConnectionInfo({ data: 'open' });
       diagLog('client', 'data channel open — connected to TV');
       this.setStatus('connected');
+      // ICE is done; drop the throwaway mic permission.
+      releaseLocalNetworkAssist();
     });
     conn.on('data', (data) => {
       if (!data || typeof data !== 'object') return;
@@ -946,6 +1067,7 @@ export class RemotePeerClient {
       /* ignore */
     }
     this.peer = null;
+    releaseLocalNetworkAssist();
     updateConnectionInfo({ signaling: 'closed', data: 'idle' });
   }
 

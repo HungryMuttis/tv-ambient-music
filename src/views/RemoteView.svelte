@@ -7,9 +7,10 @@
   import { parseYouTubeUrl } from '../core/youtubeParser';
   import { connectionInfo, diagLog, diagLogStore } from '../core/diagnostics';
   import {
+    acquireLocalNetworkAssist,
     getMeteredConfig,
     getTurnOverride,
-    requestLocalNetworkPermission,
+    localNetworkAssistActive,
     setMeteredConfig,
     setTurnOverride,
   } from '../core/ice';
@@ -159,6 +160,7 @@
   let turnUser = $state(existingTurn[0]?.username ?? '');
   let turnPass = $state(existingTurn[0]?.credential ?? '');
   let assistBusy = $state(false);
+  let assistActive = $state(localNetworkAssistActive());
 
   // Metered free relay (no credit card) — app name + credential-scoped API key.
   const existingMetered = getMeteredConfig();
@@ -168,6 +170,8 @@
   // Non-reactive internals (never rendered directly).
   let client: RemotePeerClient | null = null;
   let pendingHash: string | null = null;
+  /** Timestamp of the last moment we were connected; 0 while stuck. */
+  let stuckSince = 0;
   const toastTimers = new Set<ReturnType<typeof setTimeout>>();
 
   // --- derived -------------------------------------------------------------
@@ -343,29 +347,35 @@
   }
 
   async function improveLocalConnection(): Promise<void> {
+    if (assistBusy) return;
     assistBusy = true;
-    const ok = await requestLocalNetworkPermission();
+    const ok = await acquireLocalNetworkAssist();
     assistBusy = false;
-    diagLog('ui', `local-network permission ${ok ? 'granted' : 'denied'}`);
+    assistActive = localNetworkAssistActive();
+    diagLog('ui', `local-network assist ${ok ? 'granted (real host candidates)' : 'denied/unavailable'}`);
     pushToast(
       ok ? 'info' : 'warn',
       ok
-        ? 'Permission granted — reconnecting with your local address'
-        : 'Permission denied — the assist needs mic access',
+        ? 'Direct connection enabled — reconnecting with your local address'
+        : 'Permission denied — the direct assist needs mic access',
     );
     if (ok) reconnect();
   }
 
-  // Count how long we have been stuck on "connecting" so we can nudge the user.
+  // Count how long we have been unable to reach the TV so we can nudge the user.
+  // A persistent start stamp means brief signaling retries don't reset the clock.
   $effect(() => {
-    if (status !== 'connecting') {
+    if (status === 'connected') {
+      stuckSince = 0;
       connectingSec = 0;
       return;
     }
-    const started = Date.now();
-    const timer = setInterval(() => {
-      connectingSec = Math.round((Date.now() - started) / 1000);
-    }, 1000);
+    if (stuckSince === 0) stuckSince = Date.now();
+    const tick = (): void => {
+      connectingSec = Math.round((Date.now() - stuckSince) / 1000);
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
   });
 
@@ -642,6 +652,22 @@
     if (!current || isSeeking) return;
     seekValue = current.currentTimeSec;
   });
+
+  // The mic permission that unlocks real LAN IPs needs a user gesture on some
+  // browsers (notably Safari). Fall back to asking on the first tap/keystroke
+  // while we are still trying to reach the TV.
+  $effect(() => {
+    const onFirstGesture = (): void => {
+      if (status === 'connected' || localNetworkAssistActive()) return;
+      void improveLocalConnection();
+    };
+    window.addEventListener('pointerdown', onFirstGesture);
+    window.addEventListener('keydown', onFirstGesture);
+    return () => {
+      window.removeEventListener('pointerdown', onFirstGesture);
+      window.removeEventListener('keydown', onFirstGesture);
+    };
+  });
 </script>
 
 <div class="remote">
@@ -682,11 +708,29 @@
       </div>
     </header>
 
-    {#if status === 'connecting' && connectingSec >= 12}
-      <p class="hint warn">
-        Still connecting after {connectingSec}s. Your Wi‑Fi may be blocking a direct
-        connection — tap <strong>Retry</strong>, or open <strong>Diagnostics</strong> below.
-      </p>
+    {#if status !== 'connected' && connectingSec >= 6}
+      <div class="direct-help">
+        <p class="hint warn">
+          Still trying to reach the TV after {connectingSec}s. Your phone may be hiding its
+          local address behind a random name that some Wi‑Fi networks can’t resolve.
+        </p>
+        {#if assistActive}
+          <p class="hint">Direct connection enabled — waiting for the TV…</p>
+        {:else}
+          <button
+            type="button"
+            class="direct-btn"
+            onclick={improveLocalConnection}
+            disabled={assistBusy}
+          >
+            {assistBusy ? 'Requesting…' : 'Enable direct connection'}
+          </button>
+          <p class="hint">
+            Allow microphone access when asked — it is only used to reveal your phone’s
+            local address so it can reach the TV directly. Nothing is recorded or sent.
+          </p>
+        {/if}
+      </div>
     {/if}
 
     {#if authPhase === 'authed'}
@@ -954,6 +998,7 @@
         <span>Data channel</span><span>{$connectionInfo.data}</span>
         <span>ICE</span><span>{$connectionInfo.iceConnection} (gather: {$connectionInfo.iceGathering}, conn: {$connectionInfo.connectionState})</span>
         <span>Candidates</span><span>{$connectionInfo.candidates}</span>
+        <span>Direct assist</span><span>{assistActive ? 'on — real LAN IPs' : 'off — mDNS names only'}</span>
         <span>Last error</span><span>{$connectionInfo.lastError || '—'}</span>
       </div>
       <button type="button" class="link" onclick={copyDiagnostics}>Copy diagnostics</button>
@@ -1101,6 +1146,26 @@
 
   .hint.warn {
     color: var(--warn);
+  }
+
+  .direct-help {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid rgba(255, 200, 97, 0.5);
+    border-radius: var(--radius);
+    background: rgba(255, 200, 97, 0.08);
+  }
+
+  .direct-help .hint {
+    margin: 0;
+  }
+
+  .direct-btn {
+    background: var(--accent);
+    border-color: transparent;
+    color: #05122b;
   }
 
   .stack {

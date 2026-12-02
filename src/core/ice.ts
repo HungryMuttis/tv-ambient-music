@@ -136,20 +136,61 @@ export async function resolveIceServers(): Promise<RTCIceServer[]> {
   return [...ICE_SERVERS, ...getTurnOverride(), ...metered];
 }
 
+// ---------------------------------------------------------------------------
+// Local-network assist: unlock real LAN IPs in ICE host candidates
+// ---------------------------------------------------------------------------
+//
+// On a secure origin Chrome replaces the real local IP address in ICE *host*
+// candidates with a random "<uuid>.local" mDNS name. Two devices on the same
+// Wi-Fi can then only reach each other if multicast DNS actually crosses the
+// network — which many routers, guest networks, band-steered APs and TV
+// browsers block. When that happens WebRTC has no usable host candidate and
+// falls back to a TURN relay.
+//
+// Chrome lifts the obfuscation for any page that has been granted a
+// media-capture permission. We therefore ask for microphone access, keep the
+// (silent, never-transmitted) stream alive only while ICE gathers, and release
+// it once the data channel is up. With real host candidates exposed, two
+// devices on the same LAN connect directly and no relay is needed.
+
+let assistStream: MediaStream | null = null;
+let assistAttempted = false;
+
+/** True while we hold the media permission that keeps real host candidates. */
+export function localNetworkAssistActive(): boolean {
+  return assistStream !== null;
+}
+
+/** True once the user has been asked (granted or denied). */
+export function localNetworkAssistAttempted(): boolean {
+  return assistAttempted;
+}
+
 /**
- * Ask the browser for a throwaway media permission. Chrome only exposes real
- * local IP addresses in ICE host candidates once the page has been granted a
- * media-capture permission; without it, host candidates are hidden behind
- * random mDNS names that some networks cannot resolve, which stalls same-LAN
- * WebRTC. The tracks are stopped immediately — nothing is recorded or sent.
+ * Request (and hold) a throwaway microphone stream so the browser exposes real
+ * local IP addresses in ICE host candidates. Returns true when the permission
+ * is held. The stream is never sent anywhere and is stopped by
+ * releaseLocalNetworkAssist(). Must be called from a user gesture on Safari.
  */
-export async function requestLocalNetworkPermission(): Promise<boolean> {
+export async function acquireLocalNetworkAssist(): Promise<boolean> {
+  if (assistStream) return true;
+  if (!navigator.mediaDevices?.getUserMedia) return false;
+  assistAttempted = true;
   try {
-    if (!navigator.mediaDevices?.getUserMedia) return false;
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    stream.getTracks().forEach((track) => track.stop());
+    assistStream = await navigator.mediaDevices.getUserMedia({ audio: true });
     return true;
   } catch {
     return false;
   }
+}
+
+/** Stop the assist stream once ICE has finished / the peer is gone. */
+export function releaseLocalNetworkAssist(): void {
+  if (!assistStream) return;
+  try {
+    assistStream.getTracks().forEach((track) => track.stop());
+  } catch {
+    /* ignore */
+  }
+  assistStream = null;
 }

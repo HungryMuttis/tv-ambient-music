@@ -2,7 +2,8 @@
   // Always-on TV HUD: unlock prompt, auto-hiding now-playing panel, the settings
   // drawer and transient toasts. Purely presentational — TvView owns the state.
   import type { PlaybackSnapshot, QueueItem } from '../core/types'
-  import { connectionInfo, diagLogStore } from '../core/diagnostics'
+  import { connectionInfo, diagLog, diagLogStore } from '../core/diagnostics'
+  import { acquireLocalNetworkAssist, localNetworkAssistActive } from '../core/ice'
 
   interface Toast {
     id: string
@@ -34,6 +35,8 @@
   const TRACK_INFO_VISIBLE_MS = 5000
 
   let trackInfoVisible = $state(false)
+  let assistActive = $state(localNetworkAssistActive())
+  let assistBusy = $state(false)
   let confirmingReset = $state(false)
   let resetButton = $state<HTMLButtonElement | null>(null)
   let confirmButton = $state<HTMLButtonElement | null>(null)
@@ -93,6 +96,15 @@
     confirmingReset = false
     onResetPassphrase()
   }
+
+  /** Ask for the throwaway mic permission that exposes real LAN IPs on this TV. */
+  async function enableDirect(): Promise<void> {
+    assistBusy = true
+    const ok = await acquireLocalNetworkAssist()
+    assistBusy = false
+    assistActive = localNetworkAssistActive()
+    diagLog('host', `local-network assist ${ok ? 'granted (real host candidates)' : 'denied/unavailable'}`)
+  }
 </script>
 
 <div class="hud">
@@ -147,8 +159,12 @@
           <span>Data</span><span>{$connectionInfo.data}</span>
           <span>ICE</span><span>{$connectionInfo.iceConnection} / gather {$connectionInfo.iceGathering}</span>
           <span>Candidates</span><span>{$connectionInfo.candidates}</span>
+          <span>Direct assist</span><span>{assistActive ? 'on — real LAN IPs' : 'off — mDNS names only'}</span>
           <span>Last error</span><span>{$connectionInfo.lastError || '—'}</span>
         </div>
+        <button class="hud__btn" type="button" onclick={enableDirect} disabled={assistBusy}>
+          {assistBusy ? 'Requesting…' : assistActive ? 'Direct connection enabled' : 'Enable direct connection'}
+        </button>
         <ol class="hud__diag-log">
           {#each [...$diagLogStore].slice(-8).reverse() as entry, i (i)}
             <li><span class="hud__diag-scope">[{entry.scope}]</span> {entry.message}</li>
