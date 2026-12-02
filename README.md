@@ -1,0 +1,112 @@
+# TV Ambient Music
+
+A 100% client-side Svelte + Vite ambient music player for TV browsers, controlled from a phone.
+No backend: the TV is the WebRTC host (via PeerJS free signaling) and phones are remotes.
+See [SPEC.md](./SPEC.md) for the full requirements and [AGENTS.md](./AGENTS.md) for repository
+development and Git identity rules.
+
+## Features
+
+- **TV Mode** (`#/`): full-screen ambient visual stage, one-press audio unlock, hidden QR pairing
+  overlay, and legacy TV-remote keybinds.
+- **Remote Mode** (`#/remote?room=<roomId>`): passphrase-protected mobile dashboard with now-playing
+  controls, YouTube link queueing, and phone file uploads streamed to the TV in 16 KB chunks.
+- Queue is restored across TV refreshes (queue, current track, approximate timestamp).
+- Playback keeps running when a phone disconnects — remotes are optional and never pause the TV.
+
+## Development
+
+```sh
+npm install
+npm run dev
+```
+
+## Testing on your PC (as the TV) and your phone (as the remote)
+
+1. Start the dev server bound to your LAN so the phone can reach it:
+
+   ```sh
+   npm run dev:host
+   ```
+
+2. On the **PC (TV)**, open the **Network** URL that Vite prints (for example
+   `http://192.168.1.50:5173/`), **not** `localhost` — the QR code uses the page host, so the
+   phone must be able to resolve it.
+3. Press **Enter / Click** once on the PC to unlock audio.
+4. Press **Up** (or click the small icon in the bottom-right) to reveal the pairing QR code.
+5. On the **phone**, scan the QR code (or open `http://<LAN-IP>:5173/#/remote?room=<roomId>`).
+6. The first phone sets a passphrase; later phones log in with it.
+
+> Note: on a plain `http://` LAN address, `crypto.subtle` is unavailable, so the passphrase hash
+> uses the built-in pure-JS SHA-256 fallback. This is expected and works fine. On GitHub Pages
+> (HTTPS) the native Web Crypto path is used.
+
+## Troubleshooting the phone ↔ TV connection
+
+The phone and TV connect peer-to-peer over WebRTC; PeerJS is used only for signaling, so both
+devices need internet access to reach the broker. If the phone sits on **Connecting…**, open the
+**Diagnostics** panel at the bottom of the phone page (the TV has the same panel under
+**ArrowDown → Connection**). It shows the live signaling / data-channel / ICE state, the ICE
+candidate types gathered, and a timestamped log.
+
+What the panel tells you:
+
+| Symptom | Meaning | What to do |
+| --- | --- | --- |
+| **Signaling** never reaches `open` | The phone can’t reach the PeerJS broker `0.peerjs.com` (offline, DNS filter, captive portal) | Confirm the phone has internet; try another network/DNS |
+| **Signaling open**, **Data** stuck on `connecting`, candidates show only `host`/`none yet` | The direct path is blocked — browsers hide local IPs behind mDNS and the network won’t resolve them | Add a relay: **Advanced connection help → Metered free relay** (no credit card), or paste a TURN relay |
+| Candidates include `relay` but it still fails | The relay rejected the credentials | Re‑check the Metered app name / API key, or the TURN URL / username / password |
+
+Browsers hide LAN IPs behind mDNS, and there is no dependable free/keyless TURN relay to ship, so
+some same‑Wi‑Fi networks need a relay. The phone’s **Advanced connection help** section provides
+three ways to add one:
+
+- **Metered free relay (recommended)** — sign up free at [metered.ca](https://www.metered.ca)
+  (**no credit card required**; ~20 GB/month on Open Relay). Open **TURN Server → Credentials**,
+  then paste your **app name** and **API key** into the phone panel. The app fetches a ready‑to‑use
+  ICE server list over HTTPS on every connect. The API key is credential‑scoped and designed to be
+  safe in front‑end code. Note: settings are saved per browser **origin**, so a phone that used the
+  LAN URL will need the values entered again on the GitHub Pages URL (or set `METERED_CONFIG` in
+  `src/config/defaults.ts` to apply it everywhere with no per‑device setup).
+- **Custom TURN relay** — paste any TURN server(s) (`turn:host:3478`, comma‑separated for several
+  transports, optional username/password).
+- **Improve local connection** — requests a throwaway microphone permission. On some browsers
+  Chrome then exposes the real local IP in ICE host candidates, which can let a same‑LAN connection
+  form without a relay. Nothing is recorded; the track is stopped immediately.
+
+Both relay options are saved in the phone’s `localStorage` and applied to every reconnect. Only one
+side needs the relay for the connection to work, so configuring the phone is enough.
+
+**A relay is already shipped in the build:** `TURN_SERVERS` in `src/config/defaults.ts` contains a
+free Metered relay (TCP/TLS transports only, since this network blocks TURN over UDP). That means
+the phone *and* the TV get it on every origin with no per‑device setup — the phone panel options
+above are only needed if you want to override it. To swap in your own, edit `TURN_SERVERS` or set
+`METERED_CONFIG` (free, no card).
+
+## Validation and production build
+
+```sh
+npm run check
+npm run build
+```
+
+The production build is written to `dist/` and uses relative asset paths for static hosting.
+
+## Deploying to GitHub Pages
+
+`.github/workflows/deploy.yml` builds and publishes the app on every push to `main`/`master`.
+
+1. Push the repository to GitHub.
+2. In **Settings → Pages**, set **Source** to **GitHub Actions**.
+3. The app is served at `https://<user>.github.io/<repo>/` — hash routing means refreshes never 404.
+
+## Tech notes
+
+- Svelte 5 + Vite + TypeScript, `@vitejs/plugin-legacy` targeting `chrome >= 58`.
+- `base: './'` and hash routing (`#/`, `#/remote`) so the app works under any Pages sub-path.
+- `peerjs` for WebRTC data channels, `qrcode` for canvas QR rendering, `idb-keyval` for storing
+  phone-uploaded audio blobs without loading them all into memory.
+- ICE ships STUN plus a free Metered TURN relay (`src/config/defaults.ts`); `src/core/ice.ts` merges
+  in an optional runtime override — a free Metered account (app name + API key, fetched from their
+  REST API) or a pasted relay — saved from the phone’s Diagnostics panel.
+  `src/core/diagnostics.ts` provides the console + on-screen connection telemetry.

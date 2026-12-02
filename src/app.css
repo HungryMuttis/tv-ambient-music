@@ -1,0 +1,72 @@
+:root {
+  --bg: #05060a;
+  --bg-elev: #0d1017;
+  --bg-elev-2: #151a24;
+  --fg: #eef2f8;
+  --fg-muted: #97a1b3;
+  --accent: #6ea8fe;
+  --accent-2: #9b8cff;
+  --danger: #ff6b6b;
+  --ok: #4ad991;
+  --warn: #ffc861;
+  --border: rgba(255, 255, 255, 0.1);
+  --radius: 14px;
+  --safe-y: 4vh;
+  --safe-x: 4vw;
+
+  color-scheme: dark;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  color: var(--fg);
+  background-color: var(--bg);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+body {
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#app {
+  width: 100%;
+  height: 100%;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+a {
+  color: var(--accent);
+}
+
+input,
+select,
+textarea {
+  font: inherit;
+  color: var(--fg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
