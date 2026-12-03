@@ -11,251 +11,199 @@
   let { playbackSnapshot }: Props = $props()
   const title = $derived($playbackSnapshot.currentItem?.title ?? '')
 
-  // Stable, individually timed flakes: no random re-layout on playback updates.
+  // Stable, seeded randomness: no random re-layout on playback updates.
   const noise = (seed: number) => {
     const value = Math.sin(seed * 127.1 + 311.7) * 43758.5453
     return value - Math.floor(value)
   }
-  const flakes = Array.from({ length: 210 }, (_, i) => ({
-    x: -25 + noise(i * 9 + 1) * 125,
-    stillX: noise(i * 9 + 2) * 100,
-    stillY: noise(i * 9 + 3) * 100,
-    size: 1.8 + noise(i * 9 + 4) * 3.4,
-    duration: 12 + noise(i * 9 + 5) * 23,
-    phase: noise(i * 9 + 6),
-    drift: 12 + noise(i * 9 + 7) * 13,
-    opacity: .35 + noise(i * 9 + 8) * .5,
-    sway: 2 + noise(i * 9 + 9) * 5,
+
+  // Window snow, tree lights and mantel garland share the same stable noise.
+  const paneFlakes = Array.from({ length: 46 }, (_, i) => ({
+    x: 150 + noise(i * 5 + 2001) * 290,
+    r: 1.4 + noise(i * 5 + 2002) * 2.4,
+    duration: 7 + noise(i * 5 + 2003) * 9,
+    phase: noise(i * 5 + 2004),
   }))
+
+  // Lights sit along sagging strings that wrap around the tree.
+  const strings = [
+    { y: 352, half: 56, count: 5 },
+    { y: 440, half: 92, count: 7 },
+    { y: 535, half: 128, count: 9 },
+    { y: 635, half: 164, count: 11 },
+  ]
+  const lightColours = ['#ffd978', '#ff7a66', '#8fd7ff', '#fff3d6']
+  const lights = strings.flatMap((string, row) =>
+    Array.from({ length: string.count }, (_, i) => {
+      const t = (i / (string.count - 1)) * 2 - 1
+      return {
+        x: 1305 + t * string.half,
+        y: string.y + (1 - t * t) * 30,
+        colour: lightColours[(i + row) % lightColours.length],
+        delay: noise(row * 31 + i + 3001) * 3,
+      }
+    }),
+  )
+
+  const sparks = Array.from({ length: 14 }, (_, i) => ({
+    x: 735 + noise(i * 3 + 5001) * 130,
+    r: 2 + noise(i * 3 + 5002) * 2,
+    duration: 1.4 + noise(i * 3 + 5003) * 1.8,
+    delay: noise(i * 3 + 5004) * 3,
+  }))
+
+  const garland = Array.from({ length: 25 }, (_, i) => {
+    const x = 560 + i * 20
+    const dip = Math.abs(Math.sin((i / 8) * Math.PI)) * 28
+    return { x, y: 452 + dip, colour: lightColours[i % lightColours.length], delay: noise(i + 4001) * 3 }
+  })
 </script>
 
 <div class="stage" aria-hidden="true">
   <svg class="stage__scene" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
     <defs>
-      <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-        <stop stop-color="#0d2237" />
-        <stop offset="0.58" stop-color="#24465a" />
-        <stop offset="1" stop-color="#76909a" />
+      <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1">
+        <stop stop-color="#12261f" />
+        <stop offset="1" stop-color="#2a4638" />
       </linearGradient>
-      <linearGradient id="snow" x1="0" y1="0" x2="0" y2="1">
-        <stop stop-color="#e4ede8" />
-        <stop offset="1" stop-color="#94b3b9" />
+      <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1">
+        <stop stop-color="#5a3424" />
+        <stop offset="1" stop-color="#25140f" />
       </linearGradient>
-      <linearGradient id="snowman" x1="0" y1="0" x2="1" y2="1">
-        <stop stop-color="#fffaf0" />
-        <stop offset="1" stop-color="#b9d2cf" />
+      <linearGradient id="night" x1="0" y1="0" x2="0" y2="1">
+        <stop stop-color="#0b1d38" />
+        <stop offset="1" stop-color="#3a5a78" />
       </linearGradient>
-      <linearGradient id="postbox" x1="0" y1="0" x2="1" y2="0">
-        <stop stop-color="#8c3436" />
-        <stop offset="0.5" stop-color="#bd514b" />
-        <stop offset="1" stop-color="#823332" />
-      </linearGradient>
-      <!-- Reveal mail above the pouch, then conceal it below the mailbox slot. -->
-      <clipPath id="mail-flight-area" clipPathUnits="userSpaceOnUse">
-        <path d="M0 0h1600v608h-532v42H0z" />
-      </clipPath>
-      <radialGradient id="moon-glow">
-        <stop stop-color="#f9e5b2" stop-opacity=".25" />
-        <stop offset="1" stop-color="#f9e5b2" stop-opacity="0" />
+      <radialGradient id="fire-glow">
+        <stop stop-color="#ffb04d" stop-opacity=".5" />
+        <stop offset="1" stop-color="#ffb04d" stop-opacity="0" />
       </radialGradient>
-      <symbol id="fir" viewBox="0 0 120 210">
-        <path d="M54 170h12v40H54z" fill="#3b514b" />
-        <path d="M60 4 26 68h14L14 111h16L4 163q56 25 112 0L90 111h16L80 68h14z" fill="#183d39" />
-        <path d="M60 4 26 68h14L14 111h16L4 163q27 12 56 12z" fill="#24534b" />
-        <path d="M60 4 47 30q13 5 26 0zM40 68l-8 14q28 9 56 0l-8-14q-20 8-40 0zM30 111l-9 15q39 12 78 0l-9-15q-30 9-60 0zM10 153l-6 10q56 25 112 0l-6-10q-50 17-100 0z" fill="#d8e7df" opacity=".85" />
-      </symbol>
-      <symbol id="cottage" viewBox="0 0 250 210">
-        <path d="M165 29h28v63h-28z" fill="#644a48" />
-        <path d="M160 30h38v9h-38z" fill="#e7ede1" />
-        <path d="M30 93 125 20l95 73v107H30z" fill="#b88169" />
-        <path d="M125 20 220 93v107h-95z" fill="#9a6558" />
-        <path d="M17 94 125 11l108 83-7 13-101-73L24 107z" fill="#574e50" />
-        <path d="M17 94 125 11l108 83-3 8L125 27 20 103z" fill="#eff2e6" />
-        <path d="M19 101q15 3 26-5m156 0q14 8 29 5" fill="none" stroke="#dce7dd" stroke-width="6" stroke-linecap="round" />
-        <rect x="51" y="116" width="43" height="43" rx="2" fill="#583d3b" />
-        <rect x="56" y="121" width="33" height="33" fill="#f4c782" />
-        <path d="M72.5 121v33M56 137.5h33" stroke="#8c6251" stroke-width="3" />
-        <rect x="155" y="116" width="43" height="43" rx="2" fill="#583d3b" />
-        <rect x="160" y="121" width="33" height="33" fill="#f4c782" />
-        <path d="M176.5 121v33M160 137.5h33" stroke="#8c6251" stroke-width="3" />
-        <path d="M107 200v-52a18 18 0 0 1 36 0v52" fill="#5b4442" />
-        <circle cx="135" cy="174" r="2" fill="#e8ca91" />
-        <path d="M28 200h194" stroke="#e4ede1" stroke-width="8" stroke-linecap="round" />
-      </symbol>
+      <clipPath id="window-glass">
+        <path d="M150 300q145-120 290 0v320H150z" />
+      </clipPath>
     </defs>
 
-    <!-- A quiet winter sky and distant woodland give the village depth. -->
-    <path fill="url(#sky)" d="M0 0h1600v900H0z" />
-    <circle cx="1240" cy="177" r="130" fill="url(#moon-glow)" />
-    <circle cx="1240" cy="177" r="35" fill="#f5e7c5" />
-    <circle cx="1253" cy="166" r="31" fill="#244354" />
-    <g fill="#f7e7bf" opacity=".7">
-      <circle cx="207" cy="137" r="2" /><circle cx="322" cy="230" r="2.5" />
-      <circle cx="444" cy="116" r="1.8" /><circle cx="575" cy="220" r="2" />
-      <circle cx="1055" cy="139" r="2" /><circle cx="1150" cy="265" r="2.5" />
-      <circle cx="1374" cy="102" r="2" /><circle cx="1467" cy="248" r="1.8" />
-      <path d="M354 145v16m-8-8h16M1090 231v14m-7-7h14M1420 171v14m-7-7h14" stroke="#f7e7bf" stroke-width="1.5" />
-    </g>
-    <path d="M0 515q170-80 324-23t307-7q147-58 297-10t310-4q186-52 362 19v410H0z" fill="#547570" />
-    <g fill="#325a55" opacity=".8">
-      <path d="M0 514l35-90 27 63 31-115 38 115 26-63 34 83 31-112 38 120 31-87 30 79 36-116 39 120 30-85 33 91 27-83 38 95H0z" />
-      <path d="M1010 514l30-102 35 91 29-69 34 72 34-118 41 120 26-74 35 74 35-115 36 115 30-88 29 80 36-109 36 119 32-89 32 95v45h-590z" />
-    </g>
-    <!-- Distant homes and firs sit behind the larger village buildings. -->
-    <g opacity=".8">
-      <use href="#cottage" x="15" y="455" width="125" height="105" />
-      <use href="#cottage" x="542" y="466" width="126" height="106" />
-      <use href="#cottage" x="715" y="449" width="145" height="122" />
-      <use href="#cottage" x="910" y="465" width="123" height="103" />
-      <use href="#cottage" x="1501" y="454" width="125" height="105" />
-      <use href="#fir" x="106" y="436" width="69" height="121" />
-      <use href="#fir" x="408" y="432" width="73" height="128" />
-      <use href="#fir" x="610" y="408" width="82" height="144" />
-      <use href="#fir" x="677" y="453" width="62" height="109" />
-      <use href="#fir" x="843" y="414" width="85" height="149" />
-      <use href="#fir" x="967" y="443" width="69" height="121" />
-      <use href="#fir" x="1113" y="420" width="77" height="135" />
-      <use href="#fir" x="1371" y="413" width="78" height="137" />
-    </g>
+    <!-- Room: panelled wall and plank floor. -->
+    <path fill="url(#wall)" d="M0 0h1600v900H0z" />
+    <path d="M80 0v690M240 0v690M400 0v690M560 0v690M720 0v690M880 0v690M1040 0v690M1200 0v690M1360 0v690M1520 0v690" stroke="#e8d7a8" stroke-opacity=".06" stroke-width="3" />
+    <path fill="url(#floor)" d="M0 690h1600v210H0z" />
+    <path d="M0 690h1600" stroke="#8a5a3c" stroke-width="14" />
+    <path d="M0 742h1600M0 806h1600M0 872h1600" stroke="#1c0f0b" stroke-opacity=".5" stroke-width="3" />
 
-    <!-- A little village, with individually lit windows and snowy roofs. -->
-    <use href="#cottage" x="120" y="397" width="250" height="210" />
-    <use href="#cottage" x="376" y="453" width="165" height="139" />
-    <use href="#cottage" x="1066" y="448" width="172" height="145" />
-    <use href="#cottage" x="1235" y="383" width="265" height="223" />
-    <use href="#fir" x="30" y="374" width="115" height="201" />
-    <use href="#fir" x="309" y="430" width="92" height="161" />
-    <use href="#fir" x="505" y="436" width="82" height="144" />
-    <use href="#fir" x="1019" y="424" width="88" height="154" />
-    <use href="#fir" x="1195" y="423" width="88" height="154" />
-    <use href="#fir" x="1450" y="359" width="130" height="228" />
-
-    <!-- Snowbanks overlap the trees' and houses' bases, grounding the village. -->
-    <path d="M0 573q227-75 430-21t370-7q184-61 370 0t430-12v367H0z" fill="#a9c5c0" />
-    <path d="M0 629q247-62 469-20t437-4q231-46 435 0t259-4v299H0z" fill="#d0e1dc" />
-
-    <!-- Small firs and snowy hedges fill the middle hill. -->
-    <g opacity=".9">
-      <use href="#fir" x="170" y="564" width="48" height="84" />
-      <use href="#fir" x="225" y="580" width="37" height="65" />
-      <use href="#fir" x="705" y="564" width="52" height="91" />
-      <use href="#fir" x="760" y="583" width="39" height="68" />
-      <use href="#fir" x="850" y="561" width="49" height="86" />
-      <use href="#fir" x="1290" y="559" width="52" height="91" />
-      <use href="#fir" x="1340" y="581" width="38" height="67" />
-    </g>
-    <g fill="none" stroke="#7d9d91" stroke-width="3" stroke-linecap="round" opacity=".8">
-      <path d="M285 659q36-20 76-3m-63-6-4-14m22 10 2-15m20 17 8-13M920 660q34-19 72-5m-58-5-5-13m23 8 1-14m20 16 7-13M1393 663q35-18 72-2m-58-7-4-13m21 9 2-14m19 16 8-12" />
-    </g>
-    <g fill="#edf3e9" opacity=".85">
-      <ellipse cx="318" cy="646" rx="19" ry="4" /><ellipse cx="956" cy="646" rx="19" ry="4" /><ellipse cx="1424" cy="651" rx="19" ry="4" />
-    </g>
-
-    <path d="M0 710q218-75 451-25t441 0q251-61 462-6t246-2v223H0z" fill="url(#snow)" />
-    <path d="M715 900q31-99 171-220 59-50 74-87-48 76-150 121-157 68-217 186z" fill="#f0f3e8" opacity=".65" />
-    <path d="M0 814q178-52 377-8m711 22q230-65 512-3" fill="none" stroke="#edf3e9" stroke-width="5" stroke-linecap="round" opacity=".65" />
-    <!-- Footprints and drifts bring a little life to the open snow. -->
-    <g fill="#88aaa8" opacity=".4">
-      <ellipse cx="728" cy="828" rx="12" ry="4" transform="rotate(-20 728 828)" />
-      <ellipse cx="751" cy="804" rx="10" ry="3.5" transform="rotate(-20 751 804)" />
-      <ellipse cx="778" cy="783" rx="9" ry="3" transform="rotate(-20 778 783)" />
-      <ellipse cx="802" cy="765" rx="8" ry="3" transform="rotate(-20 802 765)" />
-      <ellipse cx="826" cy="749" rx="7" ry="2.5" transform="rotate(-20 826 749)" />
-    </g>
-    <g fill="none" stroke="#f1f6ed" stroke-width="4" stroke-linecap="round" opacity=".7">
-      <path d="M173 729q31-10 61-2m405-7q25-8 49-2m197-21q30-8 60 1m278 27q34-9 68 0M209 857q35-8 66-1m930 8q32-9 64-1" />
-    </g>
-    <use href="#fir" x="-40" y="528" width="175" height="306" />
-    <use href="#fir" x="1457" y="508" width="177" height="310" />
-
-    <!-- A proper postbox, with a letter slot and an envelope emblem. -->
-    <g transform="translate(1010 491)">
-      <ellipse cx="100" cy="292" rx="107" ry="17" fill="#577e7e" opacity=".25" />
-      <path d="M81 205h38v75H81z" fill="#744b46" />
-      <path d="M63 274h74v13H63z" fill="#6c4945" />
-      <path d="M35 92a65 65 0 0 1 130 0v124H35z" fill="url(#postbox)" stroke="#773332" stroke-width="4" />
-      <path d="M35 93a65 65 0 0 1 130 0" fill="none" stroke="#e9eee4" stroke-width="14" stroke-linecap="round" />
-      <path d="M39 92q61 12 122 0" fill="none" stroke="#d5e3db" stroke-width="5" />
-      <rect x="58" y="111" width="84" height="13" rx="5" fill="#663331" />
-      <rect x="63" y="115" width="74" height="4" rx="2" fill="#302d2a" />
-      <rect x="69" y="145" width="62" height="43" rx="3" fill="#f1e5ce" />
-      <path d="m70 147 30 22 30-22M70 186l21-19m39 19-21-19" fill="none" stroke="#bb8d72" stroke-width="2" />
-      <path d="M92 168c0-6 6-7 8-3 2-4 8-3 8 3 0 5-8 10-8 10s-8-5-8-10z" fill="#b64f49" />
-      <path d="M43 206h114" stroke="#e5b49a" stroke-opacity=".5" stroke-width="2" />
-    </g>
-
-    <!-- The snowman is a friendly post helper with a shoulder pouch. -->
-    <g transform="translate(405 404)">
-      <ellipse cx="140" cy="388" rx="145" ry="20" fill="#577e7e" opacity=".25" />
-      <path d="M67 224 24 195 8 199m16-4-5-17m25 29-9 15M210 221l45-35 17 2m-17-2 4-17m-18 29 12 10" fill="none" stroke="#76554a" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
-      <ellipse cx="140" cy="300" rx="105" ry="85" fill="url(#snowman)" />
-      <circle cx="140" cy="186" r="76" fill="url(#snowman)" />
-      <circle cx="140" cy="92" r="59" fill="url(#snowman)" />
-      <!-- The knitted cap and curved brim hug the head rather than ending flat. -->
-      <path d="M85 79Q84 41 103 20Q119 3 142 3q26 0 42 20 15 19 14 54-54 19-113 2z" fill="#a83f3e" />
-      <path d="M86 65q4-11 13-9 42 14 82 0 10-3 15 7l4 12q1 8-7 10-53 15-105 0-8-2-6-10z" fill="#d26556" stroke="#a83f3e" stroke-width="2" />
-      <path d="M92 68q48 14 96 0" fill="none" stroke="#f0c3a0" stroke-width="3" stroke-linecap="round" stroke-dasharray="4 5" />
-      <circle cx="143" cy="2" r="13" fill="#f5e8d3" />
-      <circle cx="119" cy="96" r="4.5" fill="#344849" /><circle cx="159" cy="96" r="4.5" fill="#344849" />
-      <circle cx="106" cy="112" r="8" fill="#e79e95" opacity=".6" /><circle cx="170" cy="112" r="8" fill="#e79e95" opacity=".6" />
-      <path d="m137 103 32 8-31 5z" fill="#d98b4e" />
-      <path d="M126 124q13 12 27 0" fill="none" stroke="#52615a" stroke-width="3" stroke-linecap="round" />
-      <!-- Rounded scarf collar, with a knot and tail layered over the wrap. -->
-      <path d="M90 139q-16 1-19 12-4 12 9 18 56 25 117 0 12-5 10-17-2-10-17-13-46 19-100 0z" fill="#a83f3e" />
-      <path d="M79 151q56 25 122 0" fill="none" stroke="#d26556" stroke-width="7" stroke-linecap="round" />
-      <path d="M165 165q22-5 29 10 5 13 7 30l7 43q-18 9-36 7l-9-66q-2-14-7-17z" fill="#bf5049" stroke="#a83f3e" stroke-width="2" />
-      <path d="M158 153q16-6 26 3 6 6 2 15-6 8-20 7-12-1-15-9-3-9 7-16z" fill="#d26556" stroke="#a83f3e" stroke-width="2" />
-      <path d="m176 239 27-4m-26 11 27-4" stroke="#efb59a" stroke-width="3" />
-      <circle cx="140" cy="192" r="5" fill="#52615a" /><circle cx="140" cy="217" r="5" fill="#52615a" />
-      <path d="M181 157q-47 35-91 105" fill="none" stroke="#79503e" stroke-width="12" stroke-linecap="round" />
-      <path d="M181 157q-47 35-91 105" fill="none" stroke="#bb8b61" stroke-width="5" stroke-linecap="round" />
-      <path d="M58 250q2-12 14-12h71q12 0 14 12l6 66q1 13-12 15H65q-13-2-12-15z" fill="#a96d4d" stroke="#704a3d" stroke-width="3" />
-      <ellipse cx="108" cy="246" rx="40" ry="8" fill="#704a3d" />
-      <path d="M86 245v-20h42v20" fill="#f8edda" stroke="#bea58e" stroke-width="2" />
-      <path d="m87 226 20 13 20-13" fill="none" stroke="#cbb39c" stroke-width="1.5" />
-      <path d="M58 250q49-11 99 0l-4 28q-45 16-91 0z" fill="#c18b62" stroke="#704a3d" stroke-width="3" />
-      <path d="M68 251q39-8 79 0" fill="none" stroke="#e2ba8b" stroke-width="2" stroke-dasharray="4 4" />
-      <rect x="98" y="269" width="16" height="16" rx="3" fill="#e6c38c" stroke="#79503e" stroke-width="2" />
-      <path d="M71 303h73" stroke="#d5a77c" stroke-width="2" opacity=".7" />
-    </g>
-
-    <!-- Letters lift from the pouch and drift into the postbox slot. -->
-    <g class="flying-mail" clip-path="url(#mail-flight-area)">
-      {#each [0, 1, 2] as letter (letter)}
-        <g class="flying-mail__travel" style="--mail-delay: -{letter * 3}s">
-          <g class="flying-mail__arc" style="--mail-delay: -{letter * 3}s">
-            <g class="flying-mail__spin" style="--mail-delay: -{letter * 3}s">
-              <rect x="-19" y="-12" width="38" height="24" rx="2" fill="#f8edda" stroke="#bea58e" stroke-width="1.5" />
-              <path d="m-18-11 18 13 18-13" fill="none" stroke="#cbb39c" stroke-width="1.5" />
-              <circle cy="2" r="3" fill="#b84943" />
-            </g>
-          </g>
-        </g>
+    <!-- Window onto a snowy night. -->
+    <path d="M130 300q165-142 330 0v340H130z" fill="#7a4b33" />
+    <g clip-path="url(#window-glass)">
+      <path fill="url(#night)" d="M140 190h310v440H140z" />
+      <circle cx="370" cy="320" r="30" fill="#f5e7c5" />
+      <circle cx="383" cy="310" r="27" fill="#16304f" />
+      <path d="M150 560l35-85 30 60 38-110 40 105 32-70 35 80 33-95 47 115v70H150z" fill="#17363d" />
+      <path d="M150 575q80-35 150-8t140-10v70H150z" fill="#cfe0e4" />
+      <g class="sleigh" fill="#07111f">
+        <path d="M0 8q4 22 30 20h22l8-22-16 8H20zM2 34h60q10 0 10-9" stroke="#07111f" stroke-width="3" />
+        <circle cx="30" cy="0" r="9" /><path d="m22-6 8-16 9 15z" />
+        <path d="M60 14 150 8" stroke="#c99b5c" stroke-width="2" />
+        <path d="M82 8h30v12H82zm28 0 8-14 9 4-6 14zM85 20l-9 15m14-15 2 16m14-16-3 15m7-15 12 12" stroke="#07111f" stroke-width="4" />
+        <path d="M130 2h30v12h-30zm28 0 8-14 9 4-6 14zM133 14l-9 15m14-15 2 16m14-16-3 15m7-15 12 12" stroke="#07111f" stroke-width="4" />
+        <circle cx="176" cy="-9" r="3.5" fill="#ff5a4d" stroke="none" />
+      </g>
+      {#each paneFlakes as flake, i (i)}
+        <circle class="pane-flake" cx={flake.x} cy="0" r={flake.r} fill="#fffaf0" style="animation-duration: {flake.duration}s; animation-delay: -{flake.duration * flake.phase}s" />
       {/each}
     </g>
+    <path d="M295 215v405M150 420h290" stroke="#7a4b33" stroke-width="10" />
+    <path d="M112 625h366v24H112z" fill="#8f5b3d" />
+    <path d="M122 625q40-20 90-6t90-3q70-16 166 9z" fill="#eef4ee" />
+    <path d="M95 222q55-10 85 0-5 170-62 250 30 80 24 190H95zM495 222q-55-10-85 0 5 170 62 250-30 80-24 190h47z" fill="#8e2f33" />
+    <path d="M97 466l33 10M493 466l-33 10" stroke="#e6c176" stroke-width="10" stroke-linecap="round" />
+    <path d="M80 218h430" stroke="#c99b5c" stroke-width="10" stroke-linecap="round" />
 
-    <!-- Small details in the foreground: a letter and winter berries. -->
-    <g transform="translate(415 751) rotate(-10)">
-      <rect width="72" height="47" rx="3" fill="#f8edda" stroke="#bea58e" stroke-width="2" />
-      <path d="m2 3 34 24L70 3" fill="none" stroke="#cbb39c" stroke-width="2" />
-      <circle cx="36" cy="25" r="5" fill="#b84943" />
-    </g>
-    <g fill="none" stroke="#57796c" stroke-width="4" stroke-linecap="round">
-      <path d="M300 833q28-44 65-53m-41 29-13-19m30 6 8-20M1285 827q-22-40-58-49m39 26 11-19m-29 7-8-18" />
-    </g>
-    <g fill="#ad514c"><circle cx="311" cy="790" r="6" /><circle cx="349" cy="776" r="6" /><circle cx="365" cy="780" r="6" /><circle cx="1277" cy="785" r="6" /><circle cx="1240" cy="774" r="6" /><circle cx="1227" cy="778" r="6" /></g>
+    <!-- Wreath above the mantel. -->
+    <circle cx="800" cy="320" r="68" fill="none" stroke="#1f5a3d" stroke-width="34" />
+    <circle cx="800" cy="320" r="68" fill="none" stroke="#3b8058" stroke-width="22" stroke-dasharray="6 12" stroke-linecap="round" />
+    <g fill="#d14b45"><circle cx="742" cy="290" r="8" /><circle cx="854" cy="283" r="8" /><circle cx="868" cy="348" r="8" /><circle cx="748" cy="363" r="8" /><circle cx="802" cy="251" r="8" /></g>
+    <path d="m800 388-48-20v40zm0 0 48-20v40zM792 390l-18 52 22-10 8 4zm14 0 22 50-24-9-6 3z" fill="#c13f40" />
+    <circle cx="800" cy="388" r="11" fill="#dc625a" />
 
-  </svg>
-
-  <!-- Each flake falls at its own speed and sways independently. -->
-  <div class="snowfall">
-    {#each flakes as flake, i (i)}
-      <span
-        class="snowfall__flake"
-        style="--x: {flake.x}%; --still-x: {flake.stillX}%; --still-y: {flake.stillY}%; --size: {flake.size}px; --duration: {flake.duration}s; --delay: -{flake.duration * flake.phase}s; --drift: {flake.drift}vw; --opacity: {flake.opacity}; --sway: {flake.sway}s"
-      ><i></i></span>
+    <!-- Fireplace with brick surround. -->
+    <ellipse class="glow" cx="800" cy="650" rx="470" ry="290" fill="url(#fire-glow)" />
+    <path d="M575 450h450v255H575z" fill="#9b5545" />
+    <path d="M575 490h450M575 530h450M575 570h450M575 610h450M575 650h450M640 450v40M760 450v40M880 450v40M980 450v40M610 490v40M990 490v40M640 530v40M960 530v40M610 570v40M990 570v40M640 610v40M960 610v40M610 650v55M990 650v55" stroke="#d9a98e" stroke-opacity=".45" stroke-width="3" />
+    <path d="M668 705V575q132-100 264 0v130z" fill="#190d0b" />
+    <g class="flame flame--a"><path d="M722 682q-26-52 24-92-2 32 20 40-8-62 40-96-8 46 30 74 14-14 12-34 54 58 20 108z" fill="#e8632c" /></g>
+    <g class="flame flame--b"><path d="M752 682q-18-40 20-66 2 24 16 28-2-40 28-62-2 34 24 54 22 22 6 46z" fill="#ffa832" /></g>
+    <g class="flame flame--c"><path d="M776 682q-12-28 24-56 0 22 18 32 10 12 2 24z" fill="#ffe58a" /></g>
+    {#each sparks as spark, i (i)}
+      <circle class="spark" cx={spark.x} cy="650" r={spark.r} fill="#ffd36b" style="animation-duration: {spark.duration}s; animation-delay: -{spark.delay}s" />
     {/each}
-  </div>
+    <path d="M712 668l180 30M708 698l180-30" stroke="#5c3524" stroke-width="22" stroke-linecap="round" />
+    <path d="M548 705h504v28H548z" fill="#6d6863" />
+    <path d="M540 418h520v34H540z" fill="#a8704a" />
+    <path d="M540 418h520v8H540z" fill="#d29a6c" />
+
+    <!-- Garland, mantel decorations and letters to Santa. -->
+    <path d="M560 452q80 62 160 0 80 62 160 0 80 62 160 0" fill="none" stroke="#235c3e" stroke-width="20" stroke-linecap="round" />
+    {#each garland as bulb, i (i)}
+      <circle class="bulb" cx={bulb.x} cy={bulb.y} r="5" fill={bulb.colour} style="animation-delay: -{bulb.delay}s" />
+    {/each}
+    <g fill="#f3e6cf"><path d="M575 362h22v56h-22zM608 382h20v36h-20zM1004 372h22v46h-22z" /></g>
+    <g class="flame flame--c" fill="#ffd36b"><path d="M586 336q14 18 0 25-14-7 0-25zM618 358q12 16 0 23-12-7 0-23zM1015 346q14 18 0 25-14-7 0-25z" /></g>
+    <g transform="translate(885 371) rotate(-6)">
+      <rect width="66" height="43" rx="3" fill="#f8edda" stroke="#bea58e" stroke-width="2" />
+      <path d="m2 3 31 22L64 3" fill="none" stroke="#cbb39c" stroke-width="2" />
+      <circle cx="33" cy="23" r="6" fill="#b84943" />
+    </g>
+
+    <!-- Three stockings. -->
+    {#each [{ x: 615, c: '#b53c3e' }, { x: 960, c: '#2f7655' }, { x: 692, c: '#d6a24b' }] as sock (sock.x)}
+      <g transform="translate({sock.x} 480)">
+        <g class="sock" style="animation-delay: -{sock.x % 7}s">
+        <path d="M2 0h40v66q0 28-30 30h-26q-18-8-10-24 5-8 26-12z" fill={sock.c} />
+        <path d="M-2-6h48v20H-2z" fill="#f4eee0" />
+        </g>
+      </g>
+    {/each}
+
+    <!-- Christmas tree with twinkling light strings. -->
+    <ellipse cx="1305" cy="755" rx="235" ry="30" fill="#140b08" opacity=".45" />
+    <path d="M1280 680h50v70h-50z" fill="#6b432d" />
+    <path d="M1305 235l-90 135h40l-100 125h48l-118 130h55l-80 80q245 65 490 0l-80-80h55l-118-130h48l-100-125h40z" fill="#1d5238" />
+    <path d="M1305 235l-90 135h40l-100 125h48l-118 130h55l-80 80q120 32 245 32z" fill="#27694a" />
+    <path d="M1249 352q56 55 112 0M1213 440q92 62 184 0M1177 535q128 62 256 0M1141 635q164 62 328 0" fill="none" stroke="#e6c176" stroke-opacity=".5" stroke-width="2" />
+    {#each lights as light, i (i)}
+      <g class="bulb" style="animation-delay: -{light.delay}s">
+        <circle cx={light.x} cy={light.y} r="14" fill={light.colour} opacity=".22" />
+        <circle cx={light.x} cy={light.y} r="6" fill={light.colour} />
+      </g>
+    {/each}
+    <g fill="#c8433f"><circle cx="1290" cy="318" r="12" /><circle cx="1348" cy="420" r="13" /><circle cx="1230" cy="520" r="14" /><circle cx="1380" cy="592" r="14" /><circle cx="1205" cy="682" r="15" /></g>
+    <g fill="#e3b657"><circle cx="1262" cy="428" r="12" /><circle cx="1368" cy="512" r="13" /><circle cx="1288" cy="612" r="14" /><circle cx="1405" cy="690" r="15" /></g>
+    <circle class="glow" cx="1305" cy="228" r="58" fill="url(#fire-glow)" />
+    <path d="m1305 190 11 26 28 3-21 19 6 28-24-15-24 15 6-28-21-19 28-3z" fill="#ffdc72" />
+
+    <!-- Presents under the tree. -->
+    <g>
+      <path d="M1085 690h110v90h-110z" fill="#b53c3e" /><path d="M1130 690h20v90h-20z" fill="#f0d58c" />
+      <path d="M1180 728h90v68h-90z" fill="#3f6f9a" /><path d="M1217 728h16v68h-16z" fill="#f4eee0" />
+      <path d="M1370 702h120v86h-120z" fill="#d6a24b" /><path d="M1421 702h18v86h-18z" fill="#8e2f33" />
+      <path d="M1140 690q-38-34-6-30 14 6 6 30 38-34 6-30M1430 702q-38-34-6-30 14 6 6 30 38-34 6-30" fill="none" stroke="#f0d58c" stroke-width="6" />
+    </g>
+
+    <!-- Rug, a sleeping cat, and cocoa by the fire. -->
+    <ellipse cx="800" cy="815" rx="370" ry="70" fill="#8e2f33" />
+    <ellipse cx="800" cy="815" rx="325" ry="55" fill="none" stroke="#f0d9ac" stroke-width="5" stroke-dasharray="14 12" />
+    <g class="cat">
+      <ellipse cx="700" cy="800" rx="86" ry="40" fill="#d58a4a" />
+      <circle cx="632" cy="798" r="32" fill="#df9856" />
+      <path d="m606 782 3-34 24 20zm29-15 24-17 1 34z" fill="#df9856" />
+      <path d="M617 798q7 7 14 0m10 0q7 7 14 0" fill="none" stroke="#5a3424" stroke-width="3" stroke-linecap="round" />
+      <path class="tail" d="M780 805q18 34-62 32h-50" fill="none" stroke="#b96f37" stroke-width="17" stroke-linecap="round" />
+      <path d="M690 763q8 14 3 27m27-27q9 14 5 29m24-20q8 11 5 23" fill="none" stroke="#b96f37" stroke-width="7" stroke-linecap="round" />
+    </g>
+    <path d="M915 775h54v38q-27 18-54 0z" fill="#f4eee0" />
+    <path d="M969 783q26 3 0 24" fill="none" stroke="#f4eee0" stroke-width="7" />
+    <ellipse cx="942" cy="775" rx="27" ry="7" fill="#6b3f2a" />
+    <g class="steam" fill="none" stroke="#fff3df" stroke-width="4" stroke-linecap="round"><path d="M930 758q-12-14 0-27t0-27M953 758q-12-14 0-27t0-27" /></g>
+  </svg>
 
   <div class="stage__title-block">
     <h1>Kalėdinis Paštas</h1>
@@ -323,58 +271,78 @@
 
   .stage__ornament b { font-weight: 400; }
 
-  .snowfall {
-    position: absolute;
-    inset: 0;
-    overflow: hidden;
+  /* Falling snow stays behind the window glass. */
+  .pane-flake { animation: pane-fall linear infinite; }
+  @keyframes pane-fall {
+    from { transform: translate(-8px, 190px); }
+    to { transform: translate(14px, 630px); }
   }
 
-  .snowfall__flake {
-    position: absolute;
-    left: var(--x);
-    top: -8px;
-    width: var(--size);
-    height: var(--size);
-    opacity: var(--opacity);
-    animation: snowfall var(--duration) linear var(--delay) infinite;
+  .bulb { animation: twinkle 3s ease-in-out infinite; }
+  @keyframes twinkle {
+    0%, 100% { opacity: 1; }
+    50% { opacity: .35; }
   }
 
-  .snowfall__flake i {
-    display: block;
-    width: 100%;
-    height: 100%;
-    border-radius: 50%;
-    background: #fffaf0;
-    animation: snow-sway var(--sway) ease-in-out var(--delay) infinite alternate;
+  .glow { animation: glow 2.6s ease-in-out infinite alternate; }
+  @keyframes glow {
+    from { opacity: .7; }
+    to { opacity: 1; }
   }
 
-  /* Separate axes keep the travel continuous as each letter turns in flight. */
-  .flying-mail__travel {
-    animation: mail-across 9s linear var(--mail-delay) infinite;
-  }
-  .flying-mail__arc {
-    animation: mail-arc 9s linear var(--mail-delay) infinite;
-  }
-  .flying-mail__spin {
-    animation: mail-spin 9s linear var(--mail-delay) infinite;
+  .flame { transform-origin: 800px 682px; }
+  g[fill="#ffd36b"].flame { animation-name: glow; }
+  .flame--a { animation: flicker 1.3s ease-in-out infinite alternate; }
+  .flame--b { animation: flicker .9s ease-in-out -.4s infinite alternate; }
+  .flame--c { animation: flicker .7s ease-in-out -.2s infinite alternate; }
+  @keyframes flicker {
+    from { transform: scale(1, .92) skewX(-3deg); }
+    to { transform: scale(.95, 1.07) skewX(3deg); }
   }
 
-  @keyframes mail-across {
-    0% { transform: translateX(512px); animation-timing-function: cubic-bezier(.3, 0, .6, 1); }
-    85%, 100% { transform: translateX(1110px); }
+  .cat { transform-origin: 700px 840px; animation: breathe 4s ease-in-out infinite alternate; }
+  @keyframes breathe {
+    from { transform: scale(1, 1); }
+    to { transform: scale(1.01, 1.04); }
   }
-  @keyframes mail-arc {
-    0% { transform: translateY(674px); animation-timing-function: ease-out; }
-    60% { transform: translateY(490px); animation-timing-function: ease-in; }
-    100% { transform: translateY(638px); }
+
+  .steam { animation: steam 3.5s ease-out infinite; }
+  @keyframes steam {
+    0% { transform: translateY(10px); opacity: 0; }
+    40% { opacity: .55; }
+    100% { transform: translateY(-18px); opacity: 0; }
   }
-  @keyframes mail-spin {
-    from { transform: rotate(0deg); }
-    to { transform: rotate(720deg); }
+
+  .sleigh { animation: sleigh 11s linear infinite; }
+  @keyframes sleigh {
+    0% { transform: translate(-60px, 370px) scale(.8); }
+    35% { transform: translate(220px, 285px) scale(.8); }
+    65%, 100% { transform: translate(520px, 250px) scale(.8); }
+  }
+
+  .spark { animation: spark ease-out infinite; }
+  @keyframes spark {
+    0% { transform: translate(0, 0); opacity: 1; }
+    100% { transform: translate(14px, -105px); opacity: 0; }
+  }
+
+  .sock { transform-origin: 22px 0; animation: swing 2.4s ease-in-out infinite alternate; }
+  @keyframes swing {
+    from { transform: rotate(-7deg); }
+    to { transform: rotate(7deg); }
+  }
+
+  .tail { transform-origin: 780px 805px; animation: tail 1.8s ease-in-out infinite alternate; }
+  @keyframes tail {
+    from { transform: rotate(-4deg); }
+    to { transform: rotate(11deg); }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .flying-mail { display: none; }
+    .sleigh, .spark { display: none; }
+    .sock, .tail { animation: none; }
+    .pane-flake, .bulb, .glow, .flame, .cat, .steam { animation: none; }
+    .pane-flake { display: none; }
   }
 
   .stage__now {
@@ -383,30 +351,11 @@
     bottom: var(--safe-y);
     max-width: 40vw;
     overflow: hidden;
-    color: #183c42;
+    color: #f9efd9;
     font-size: clamp(12px, 1.4vmin, 18px);
     letter-spacing: .04em;
     white-space: nowrap;
     text-overflow: ellipsis;
-    opacity: .65;
-  }
-
-  @keyframes snowfall {
-    from { transform: translate(0, 0); }
-    to { transform: translate(var(--drift), calc(100vh + 16px)); }
-  }
-
-  @keyframes snow-sway {
-    from { transform: translateX(-7px); }
-    to { transform: translateX(7px); }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .snowfall__flake {
-      left: var(--still-x);
-      top: var(--still-y);
-      animation: none;
-    }
-    .snowfall__flake i { animation: none; }
+    opacity: .75;
   }
 </style>
